@@ -27,7 +27,8 @@ jobs:
           path: |
             app/libs
             app/src/main/assets/tts
-          key: voice-sherpa-2.0.4-supertonic-3-2026-05-11
+            app/src/main/assets/kokoro
+          key: voice-sherpa-1.13.8-supertonic-3-2026-05-11-kokoro-v1_0
 
       - name: Download voice engine
         run: |

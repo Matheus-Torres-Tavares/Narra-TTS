@@ -13,6 +13,7 @@ import com.narra.reader.parse.ParsedBook
 import com.narra.reader.parse.PdfExtractor
 import com.narra.reader.parse.Sentences
 import com.narra.reader.parse.TxtParser
+import com.narra.reader.tts.TtsEngine
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
@@ -131,9 +132,19 @@ class Library private constructor(private val app: Context) {
         get() = prefs.getFloat("speed", 1.0f)
         set(value) = prefs.edit().putFloat("speed", value).apply()
 
-    fun voiceFor(lang: String): Int = prefs.getInt("voice_$lang", 0)
+    /** "kokoro" (most natural) or "supertonic" (lighter and faster). */
+    var engine: String
+        get() = prefs.getString("engine", TtsEngine.KOKORO) ?: TtsEngine.KOKORO
+        set(value) = prefs.edit().putString("engine", value).apply()
 
-    fun setVoiceFor(lang: String, voice: Int) = prefs.edit().putInt("voice_$lang", voice).apply()
+    fun voiceFor(lang: String): Int {
+        val current = engine
+        val options = TtsEngine.voices(current, lang)
+        val saved = prefs.getInt("voice_${current}_$lang", -1)
+        return if (options.any { it.id == saved }) saved else options.first().id
+    }
+
+    fun setVoiceFor(lang: String, voice: Int) = prefs.edit().putInt("voice_${engine}_$lang", voice).apply()
 
     fun setLanguage(id: String, lang: String) {
         val current = book(id) ?: return

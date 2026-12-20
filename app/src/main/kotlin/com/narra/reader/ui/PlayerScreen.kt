@@ -96,6 +96,7 @@ fun PlayerScreen(bookId: String, onBack: () -> Unit) {
     val lang = if (active) hub.lang else book.lang
     val voice = if (active) hub.voice else library.voiceFor(book.lang)
     val speed = hub.speed
+    val engine = hub.engine
     val data = content
 
     fun send(action: String, configure: android.content.Intent.() -> Unit = {}) =
@@ -244,7 +245,7 @@ fun PlayerScreen(bookId: String, onBack: () -> Unit) {
 
                 Spacer(Modifier.height(12.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    val voiceName = TtsEngine.VOICES.getOrNull(voice)?.name ?: "Voice"
+                    val voiceName = TtsEngine.voiceName(engine, lang, voice)
                     Pill(
                         label = formatSpeed(speed),
                         icon = null,
@@ -302,6 +303,23 @@ fun PlayerScreen(bookId: String, onBack: () -> Unit) {
         Sheet.Voice -> ModalBottomSheet(onDismissRequest = { sheet = null }) {
             SheetTitle("Voice")
             Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                for ((code, label) in TtsEngine.ENGINES) {
+                    Pill(
+                        label = label,
+                        icon = null,
+                        highlighted = code == engine,
+                        modifier = Modifier.weight(1f),
+                        onClick = { send(PlaybackService.ACTION_ENGINE) { putExtra(PlaybackService.EXTRA_VALUE, code) } }
+                    )
+                }
+            }
+            Text(
+                text = "Natural sounds the most human. If it stutters or leaves gaps on this phone, switch to Fast.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp)
+            )
+            Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 for ((code, label) in TtsEngine.LANGUAGES) {
                     Pill(
                         label = label,
@@ -313,14 +331,15 @@ fun PlayerScreen(bookId: String, onBack: () -> Unit) {
                 }
             }
             Text(
-                text = "Pick the language the book is written in. Every voice speaks both.",
+                text = "Pick the language the book is written in.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp)
             )
+            val voiceOptions = TtsEngine.voices(engine, lang)
             LazyColumn(contentPadding = PaddingValues(bottom = 32.dp)) {
-                items(TtsEngine.VOICES.size) { index ->
-                    val option = TtsEngine.VOICES[index]
+                items(voiceOptions.size) { index ->
+                    val option = voiceOptions[index]
                     SheetRow(
                         title = option.name,
                         subtitle = option.description,

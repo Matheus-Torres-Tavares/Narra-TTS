@@ -7,11 +7,15 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// The neural voice: sherpa-onnx runtime + the Supertonic 3 model (English, Spanish and more).
-val sherpaVersion = "2.0.4"
+// The neural voices: the sherpa-onnx runtime with two models, Kokoro (most natural) and
+// Supertonic 3 (lighter, for slower phones). Version 1.13.x is used because it still
+// includes the pronunciation front end Kokoro needs for Spanish.
+val sherpaVersion = "1.13.8"
 val voiceModel = "sherpa-onnx-supertonic-3-tts-int8-2026-05-11"
+val kokoroModel = "kokoro-multi-lang-v1_0"
 val sherpaAar = file("libs/sherpa-onnx-$sherpaVersion.aar")
 val voiceDir = file("src/main/assets/tts")
+val kokoroDir = file("src/main/assets/kokoro")
 
 android {
     namespace = "com.narra.reader"
@@ -68,6 +72,8 @@ android {
     androidResources {
         // Model files are read straight out of the APK, so they must not be compressed.
         noCompress += listOf("onnx", "bin")
+        // Keep every pronunciation data file, including ones the packager would skip by default.
+        ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:!CVS:!thumbs.db:!picasa.ini:!*~"
     }
     packaging {
         resources {
@@ -116,7 +122,7 @@ fun download(url: String, target: File) {
 // Run once before the first build:  ./gradlew fetchVoiceEngine
 tasks.register("fetchVoiceEngine") {
     group = "narra"
-    description = "Downloads the on-device voice engine and model (about 180 MB, one time)."
+    description = "Downloads the on-device voice engine and models (about 500 MB, one time)."
     doLast {
         val releases = "https://github.com/k2-fsa/sherpa-onnx/releases/download"
         if (!sherpaAar.exists()) {
@@ -134,13 +140,29 @@ tasks.register("fetchVoiceEngine") {
             }
             archive.delete()
         }
+        if (!File(kokoroDir, "model.onnx").exists()) {
+            val archive = File(temporaryDir, "$kokoroModel.tar.bz2")
+            download("$releases/tts-models/$kokoroModel.tar.bz2", archive)
+            copy {
+                from(tarTree(resources.bzip2(archive)))
+                include(
+                    "*/model.onnx", "*/voices.bin", "*/tokens.txt", "*/lexicon-us-en.txt",
+                    "*/espeak-ng-data/**"
+                )
+                // Drop the archive's top folder, keep the layout beneath it.
+                eachFile { path = path.substringAfter('/') }
+                includeEmptyDirs = false
+                into(kokoroDir)
+            }
+            archive.delete()
+        }
         logger.lifecycle("Voice engine ready.")
     }
 }
 
 tasks.named("preBuild") {
     doFirst {
-        if (!sherpaAar.exists() || !File(voiceDir, "voice.bin").exists()) {
+        if (!sherpaAar.exists() || !File(voiceDir, "voice.bin").exists() || !File(kokoroDir, "model.onnx").exists()) {
             throw GradleException("The voice engine is missing. Run:  ./gradlew fetchVoiceEngine")
         }
     }

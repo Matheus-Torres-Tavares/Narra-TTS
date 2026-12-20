@@ -63,6 +63,7 @@ data class PlayerState(
     val preparing: Boolean = false,
     val speed: Float = 1f,
     val voice: Int = 0,
+    val engine: String = TtsEngine.KOKORO,
     /** 0 = off, -1 = end of chapter, otherwise minutes. */
     val sleepMode: Int = 0,
     val error: String? = null
@@ -157,7 +158,7 @@ class PlaybackService : Service() {
             override fun onRewind() = seekTo(current - 1)
         })
         session.isActive = true
-        PlayerHub.state.update { it.copy(speed = library.speed) }
+        PlayerHub.state.update { it.copy(speed = library.speed, engine = library.engine) }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -180,6 +181,7 @@ class PlaybackService : Service() {
             ACTION_SPEED -> setSpeed(intent.getFloatExtra(EXTRA_VALUE, 1f))
             ACTION_VOICE -> setVoice(intent.getIntExtra(EXTRA_VALUE, 0))
             ACTION_LANGUAGE -> setLanguage(intent.getStringExtra(EXTRA_VALUE) ?: "en")
+            ACTION_ENGINE -> setEngine(intent.getStringExtra(EXTRA_VALUE) ?: TtsEngine.KOKORO)
             ACTION_SLEEP -> setSleep(intent.getIntExtra(EXTRA_VALUE, 0))
             ACTION_CLOSE_BOOK -> {
                 val id = intent.getStringExtra(EXTRA_BOOK)
@@ -261,6 +263,7 @@ class PlaybackService : Service() {
                 preparing = false,
                 speed = library.speed,
                 voice = library.voiceFor(target.lang),
+                engine = library.engine,
                 sleepMode = 0,
                 error = null
             )
@@ -372,6 +375,14 @@ class PlaybackService : Service() {
         restartIfNeeded()
     }
 
+    private fun setEngine(name: String) {
+        if (name != TtsEngine.KOKORO && name != TtsEngine.SUPERTONIC) return
+        library.engine = name
+        val lang = book?.lang ?: PlayerHub.state.value.lang
+        PlayerHub.state.update { it.copy(engine = name, voice = library.voiceFor(lang)) }
+        restartIfNeeded()
+    }
+
     private fun setSleep(mode: Int) {
         sleepMode = mode
         sleepDeadline = if (mode > 0) SystemClock.elapsedRealtime() + mode * 60_000L else 0L
@@ -388,7 +399,7 @@ class PlaybackService : Service() {
         abandonFocus()
         book = null
         content = null
-        PlayerHub.state.value = PlayerState(speed = library.speed)
+        PlayerHub.state.value = PlayerState(speed = library.speed, engine = library.engine)
         try {
             stopForeground(STOP_FOREGROUND_REMOVE)
         } catch (e: Exception) {
@@ -434,10 +445,11 @@ class PlaybackService : Service() {
         val lang = target.lang
         val voice = library.voiceFor(lang)
         val speed = library.speed
+        val engineName = library.engine
         PlayerHub.state.update { it.copy(preparing = true, error = null) }
         pipeline = scope.launch {
             try {
-                runPipeline(gen, from, data, lang, voice, speed)
+                runPipeline(gen, from, data, engineName, lang, voice, speed)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -451,10 +463,11 @@ class PlaybackService : Service() {
         }
     }
 
-    private suspend fun runPipeline(gen: Int, from: Int, data: BookContent, lang: String, voice: Int, speed: Float) = coroutineScope {
-        withContext(synth) { engine.ensureLoaded() }
+    private suspend fun runPipeline(gen: Int, from: Int, data: BookContent, engineName: String, lang: String, voice: Int, speed: Float) = coroutineScope {
+        withContext(synth) { engine.ensureLoaded(engineName, lang) }
         val sampleRate = engine.sampleRate
-        val queue = Channel<Chunk>(2)
+        // Synthesize a few sentences ahead so a slow one does not leave a hole in the audio.
+        val queue = Channel<Chunk>(5)
 
         val producer = launch(synth) {
             try {
@@ -494,7 +507,8 @@ class PlaybackService : Service() {
                 if (gen != generation) break
                 val segment = data.segments[chunk.index]
                 if (!first) {
-                    val gapMs = (if (segment.heading) 700 else if (segment.paraStart) 520 else 240) / speed
+                    // A breath between sentences, a slightly longer one between paragraphs.
+                    val gapMs = (if (segment.heading) 480 else if (segment.paraStart) 330 else 140) / speed
                     writeSamples(out, ShortArray((sampleRate * gapMs / 1000f).toInt()))
                 }
                 first = false
@@ -766,6 +780,7 @@ class PlaybackService : Service() {
         const val ACTION_SPEED = "com.narra.reader.SPEED"
         const val ACTION_VOICE = "com.narra.reader.VOICE"
         const val ACTION_LANGUAGE = "com.narra.reader.LANGUAGE"
+        const val ACTION_ENGINE = "com.narra.reader.ENGINE"
         const val ACTION_SLEEP = "com.narra.reader.SLEEP"
         const val ACTION_CLOSE_BOOK = "com.narra.reader.CLOSE_BOOK"
         const val ACTION_STOP = "com.narra.reader.STOP"

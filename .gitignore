@@ -7,3 +7,4 @@ local.properties
 # Downloaded by `./gradlew fetchVoiceEngine`
 app/libs/*.aar
 app/src/main/assets/tts/
+app/src/main/assets/kokoro/
